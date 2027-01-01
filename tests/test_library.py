@@ -1,0 +1,65 @@
+import os
+import tempfile
+import unittest
+
+import requests_mock
+from PIL import Image
+
+from custom_components.divoom_pixoo.library import download, media_url, pictures, save_picture, set_folder
+from custom_components.divoom_pixoo.pixoo64._pixoo import fit_frames
+from tests.test_picture import animation
+
+
+def gif_bytes(frame_count):
+    return animation(frame_count, size=(128, 128), duration=80).fp.getvalue()
+
+
+class TestLibrary(unittest.TestCase):
+    def test_animation_survives_a_round_trip_through_a_set(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = save_picture(gif_bytes(5), set_folder(root, 'default'), 'spin', speed=0.5)
+
+            self.assertEqual([path], pictures(os.path.join(root, 'default')))
+            stored = Image.open(path)
+            self.assertEqual((64, 64), stored.size)
+            frames, frame_time = fit_frames(stored)
+            self.assertEqual(5, len(frames))
+            self.assertEqual(160, frame_time)
+
+    def test_still_is_stored_as_one_frame(self):
+        with tempfile.TemporaryDirectory() as root:
+            data = gif_bytes(1)
+            frames, _ = fit_frames(Image.open(save_picture(data, root, 'still')))
+            self.assertEqual(1, len(frames))
+
+    def test_names_cannot_leave_the_library(self):
+        for name in ['../etc', 'a/b', '', 'Caps', 'dot.png']:
+            with self.assertRaises(ValueError):
+                set_folder('/config/pixoo', name)
+            with self.assertRaises(ValueError):
+                save_picture(gif_bytes(1), '/nonexistent', name)
+
+    def test_non_image_is_rejected(self):
+        with tempfile.TemporaryDirectory() as root, self.assertRaises(OSError):
+            save_picture(b'<html>not a picture</html>', root, 'page')
+        self.assertEqual([], pictures('/nonexistent'))
+
+    def test_giphy_page_link_becomes_its_gif(self):
+        expected = 'https://media.giphy.com/media/Y757pHMPQ5pFd0p8Jw/giphy.gif'
+        self.assertEqual(expected, media_url('https://giphy.com/gifs/Y757pHMPQ5pFd0p8Jw'))
+        self.assertEqual(expected, media_url('https://giphy.com/gifs/some-title-Y757pHMPQ5pFd0p8Jw'))
+        self.assertEqual('https://example.com/a.gif', media_url('https://example.com/a.gif'))
+
+    def test_only_web_links_are_fetched(self):
+        for url in ['file:///etc/passwd', 'ftp://example.com/a.gif', '/config/secrets.yaml']:
+            with self.assertRaises(ValueError):
+                download(url)
+
+    @requests_mock.Mocker()
+    def test_oversized_download_is_rejected(self, m):
+        m.get('https://example.com/ok.gif', content=b'abc')
+        m.get('https://example.com/big.gif', content=b'x' * (20 * 1024 * 1024 + 1))
+
+        self.assertEqual(b'abc', download('https://example.com/ok.gif'))
+        with self.assertRaises(ValueError):
+            download('https://example.com/big.gif')

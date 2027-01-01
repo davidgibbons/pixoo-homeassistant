@@ -283,6 +283,49 @@ Example:
 --------------
 
 
+## Page: picture_set
+*Rotate through a folder of pictures*
+
+A set is a folder under `/config/pixoo/`, such as `/config/pixoo/default/`. Each time the page comes up it shows the next picture in the set, in file-name order, so the page's `duration` is how long each picture stays.
+
+Add pictures with the `divoom_pixoo.add_picture` action, or copy image files into the folder.
+
+| **Config Options** | **required** | **Default** | **Values**                                                        |
+|--------------------|:------------:|-------------|-------------------------------------------------------------------|
+| set                |      No      | default     | Set name or {{ template }}. Lowercase letters, digits, `_` and `-` |
+
+Example, with the set chosen by a dropdown helper:
+```yaml
+- page_type: picture_set
+  set: "{{ states('input_select.pixoo_set') }}"
+  duration: 300
+```
+
+### Action: add_picture
+
+Downloads a picture or GIF, fits it to the display and stores it in a set. Only the fitted copy is kept. A picture with the same name is replaced.
+
+| **Field** | **required** | **Default**   | **Values**                                                    |
+|-----------|:------------:|---------------|---------------------------------------------------------------|
+| url       |     Yes      |               | `http` or `https` link, up to 20 MB. A Giphy page link also works |
+| set       |      No      | default       | Set name                                                      |
+| name      |      No      | from the link | Lowercase letters, digits, `_` and `-`                        |
+| bright    |      No      | false         | Same as the `picture` page option                             |
+| speed     |      No      | 1             | Animation speed multiplier, `0.1` to `10`                     |
+
+```yaml
+action: divoom_pixoo.add_picture
+target:
+  entity_id: sensor.divoom_pixoo_64_current_page
+data:
+  url: https://giphy.com/gifs/Y757pHMPQ5pFd0p8Jw
+  name: butterfly
+  bright: true
+```
+
+--------------
+
+
 ## Page: gif
 *Animated GIFs*
 

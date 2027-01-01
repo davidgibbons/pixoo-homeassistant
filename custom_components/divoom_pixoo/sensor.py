@@ -1,24 +1,29 @@
 import asyncio
 import base64
 import logging
+import os
 from asyncio import Task
 from datetime import timedelta
 from io import BytesIO
+from urllib.parse import urlparse
 
 import requests
 import voluptuous as vol
 from PIL import Image
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_platform, config_validation as cv
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.template import Template, TemplateError
+from homeassistant.util import slugify
 from urllib3.exceptions import NewConnectionError
 
 from . import Pixoo
 from .pixoo64._colors import get_rgb, CSS4_COLORS, render_color
 from .const import DOMAIN, VERSION
+from .library import download, pictures, save_picture, set_folder
 from .pages._pages import special_pages
 from .pixoo64 import FontManager
 from .pixoo64._pixoo import fit_frames
@@ -49,6 +54,17 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, asyn
         },
         "async_show_message"
     )
+    platform.async_register_entity_service(
+        'add_picture',
+        {
+            vol.Required('url'): cv.url,
+            vol.Optional('set'): cv.string,
+            vol.Optional('name'): cv.string,
+            vol.Optional('bright'): cv.boolean,
+            vol.Optional('speed'): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=10)),
+        },
+        "async_add_picture"
+    )
     platform.async_register_entity_service('restart', {}, "restart_device")
     platform.async_register_entity_service('update_page', {}, "update_page")
 
@@ -69,6 +85,8 @@ class Pixoo64(Entity):
         self._attr_extra_state_attributes = {'TotalPages': len(self._pages)}
         _LOGGER.debug("All pages for %s: %s", self._pixoo.address, self._pages)
         self._update_task: None | Task = None
+        self._set_index = -1
+        self._shown = None  # The picture_set file on the display, if that is what was drawn last.
 
     async def async_added_to_hass(self):
         if DOMAIN in self.hass.data:
@@ -140,6 +158,7 @@ class Pixoo64(Entity):
     def _render_page(self, page: dict):
         pixoo = self._pixoo
         pixoo.clear()
+        shown, self._shown = self._shown, None
 
         font_manager = None
         if self.hass and DOMAIN in self.hass.data:
@@ -195,6 +214,26 @@ class Pixoo64(Entity):
                 return
             frames, frame_time = fit_frames(img, pixoo.size, bright=bright)
             pixoo.push_frames(frames, round(frame_time / speed) if speed > 0 else frame_time)
+        elif page_type == "picture_set":
+            try:
+                folder = set_folder(self.hass.config.path("pixoo"), str(Template(str(page.get('set', 'default')), self.hass).async_render()))
+            except (TemplateError, ValueError) as e:
+                _LOGGER.error("Cannot load picture set: %s", e)
+                return
+            files = pictures(folder)
+            if not files:
+                _LOGGER.warning("No pictures in %s", folder)
+                return
+            self._set_index = (self._set_index + 1) % len(files)
+            try:
+                key = (files[self._set_index], os.path.getmtime(files[self._set_index]))
+                # Sending the picture already on the display would restart its animation.
+                if key != shown:
+                    pixoo.push_frames(*fit_frames(Image.open(key[0]), pixoo.size))
+            except OSError as e:
+                _LOGGER.error("Cannot load picture %s: %s", files[self._set_index], e)
+                return
+            self._shown = key
         elif page_type in ["custom", "components"]:
             variables = page.get('variables', {})
             rendered_variables = {}
@@ -326,6 +365,18 @@ class Pixoo64(Entity):
         if self._update_task:
             self.cancel_update_task()
             await self.async_schedule_next_page(duration.total_seconds())
+
+    # Service to add a picture to a set.
+    async def async_add_picture(self, url: str, set: str = 'default', name: str = None, bright: bool = False, speed: float = 1):
+        def add():
+            stem = name or slugify(os.path.splitext(urlparse(url).path.rstrip('/').rsplit('/', 1)[-1])[0])
+            return save_picture(download(url), set_folder(self.hass.config.path("pixoo"), set), stem, self._pixoo.size, bright, speed)
+
+        try:
+            path = await self.hass.async_add_executor_job(add)
+        except (OSError, ValueError, requests.RequestException) as e:
+            raise HomeAssistantError(f"Cannot add picture: {e}") from e
+        _LOGGER.info("Added picture %s", path)
 
     # Service to play the buzzer
     async def async_play_buzzer(self, buzz_cycle_time_millis: int = 500, idle_cycle_time_millis: int = 500, total_time: int = 3000):

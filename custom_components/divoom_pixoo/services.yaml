@@ -82,3 +82,49 @@ update_page:
     entity:
       domain: sensor
       integration: divoom_pixoo
+add_picture:
+  name: Add a picture to a set
+  description: Download a picture or GIF, fit it to the display and store it in a picture set.
+  target:
+    entity:
+      domain: sensor
+      integration: divoom_pixoo
+  fields:
+    url:
+      name: Link
+      description: "Link to a picture or GIF. A Giphy page link also works."
+      required: true
+      example: "https://giphy.com/gifs/Y757pHMPQ5pFd0p8Jw"
+      selector:
+        text:
+    set:
+      name: Set
+      description: "The set to add it to. Lowercase letters, digits, _ and - only."
+      default: default
+      required: false
+      selector:
+        text:
+    name:
+      name: Name
+      description: "The picture's name in the set; an existing picture of that name is replaced. Default: taken from the link."
+      required: false
+      selector:
+        text:
+    bright:
+      name: Bright
+      description: "Thicken bright pixels before shrinking. Use it for thin-line art on a dark background."
+      default: false
+      required: false
+      selector:
+        boolean:
+    speed:
+      name: Speed
+      description: "Animation speed multiplier: 0.5 stores it at half speed."
+      default: 1
+      required: false
+      selector:
+        number:
+          min: 0.1
+          max: 10
+          step: 0.1
+          mode: box
