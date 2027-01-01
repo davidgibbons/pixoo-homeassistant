@@ -3,13 +3,42 @@ from datetime import timedelta
 from enum import IntEnum
 
 import requests
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageSequence
 
 from ._colors import get_rgb
 from ._font import retrieve_glyph, retrieve_glyph_width, FONT_GICKO, FONT_PICO_8, FIVE_PIX, ELEVEN_PIX, CLOCK, PIX24
 
 import logging
 _LOGGER = logging.getLogger(__name__)
+
+# The device rejects an animation of 60 frames or more.
+MAX_FRAMES = 59
+
+
+def fit_frames(image, size=64, max_frames=MAX_FRAMES):
+    """Turn a still or animated image into raw RGB frames of size x size and a frame time in ms."""
+    # Upscaled pixel art stays sharp with NEAREST; downscaled photos need BOX to avoid noise.
+    resample = Image.NEAREST if max(image.size) <= size else Image.BOX
+    frames = []
+    durations = []
+    for frame in ImageSequence.Iterator(image):
+        durations.append(frame.info.get('duration') or 100)
+        rgba = ImageOps.pad(frame.convert('RGBA'), (size, size), resample)
+        canvas = Image.new('RGB', (size, size))
+        canvas.paste(rgba, mask=rgba.getchannel('A'))
+        frames.append(canvas.tobytes())
+
+    if len(frames) == 1:
+        return frames, 1000
+
+    speed = sum(durations) / len(durations)
+    if len(frames) > max_frames:
+        # Drop frames evenly and slow the rest down so the animation keeps its length.
+        step = len(frames) / max_frames
+        frames = [frames[int(i * step)] for i in range(max_frames)]
+        speed *= step
+    return frames, round(speed)
+
 
 def clamp(value, minimum=0, maximum=255):
     if value > maximum:
@@ -501,7 +530,10 @@ class Pixoo:
                 print('[.] Counter loaded and stored: ' + str(self.__counter))
 
     def __send_buffer(self):
+        self.push_frames([bytes(bytearray(self.__buffer))], 1000)
 
+    def push_frames(self, frames, speed=1000):
+        """Send raw RGB frames as one animation; speed is the time per frame in ms."""
         # Add to the internal counter
         self.__counter = self.__counter + 1
 
@@ -516,24 +548,24 @@ class Pixoo:
             self.__buffers_send = self.__buffers_send + 1
             return
 
-        # Encode the buffer to base64 encoding
-        response = self.__post({
-            'Command': 'Draw/SendHttpGif',
-            'PicNum': 1,
-            'PicWidth': self.size,
-            'PicOffset': 0,
-            'PicID': self.__counter,
-            'PicSpeed': 1000,
-            'PicData': str(base64.b64encode(bytearray(self.__buffer)).decode())
-        })
-        data = response.json()
-        if data['error_code'] != 0:
-            self.__error(data)
-        else:
-            self.__buffers_send = self.__buffers_send + 1
+        for offset, frame in enumerate(frames):
+            response = self.__post({
+                'Command': 'Draw/SendHttpGif',
+                'PicNum': len(frames),
+                'PicWidth': self.size,
+                'PicOffset': offset,
+                'PicID': self.__counter,
+                'PicSpeed': speed,
+                'PicData': base64.b64encode(frame).decode()
+            })
+            data = response.json()
+            if data['error_code'] != 0:
+                self.__error(data)
+                return
 
-            if self.debug:
-                print(f'[.] Pushed {self.__buffers_send} buffers')
+        self.__buffers_send = self.__buffers_send + 1
+        if self.debug:
+            print(f'[.] Pushed {self.__buffers_send} buffers')
 
     def __reset_counter(self):
         if self.debug:

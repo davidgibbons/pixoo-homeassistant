@@ -260,6 +260,26 @@ Example usage:
 
 --------------
 
+## Page: picture
+*A still image or animated GIF, fitted to the display*
+
+The integration scales the picture to the display, adds black bars if it is not square, and sends the frames itself. The file can be any size and does not need hosting.
+
+An animation of 60 frames or more has frames dropped evenly and plays at the same overall length.
+
+| **Config Options** | **required**  | **Default** | **Values**                                            |
+|--------------------|:-------------:|-------------|-------------------------------------------------------|
+| image_path         | Yes(pick one) |             | File path like `/config/pixoo/cat.gif` or {{ template }} |
+| image_url          | Yes(pick one) |             | URL or {{ template }}                                 |
+
+Example:
+```yaml
+- page_type: picture
+  image_path: /config/pixoo/cat.gif
+```
+
+--------------
+
 
 ## Page: gif
 *Animated GIFs*
