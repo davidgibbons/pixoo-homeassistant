@@ -3,7 +3,7 @@ from datetime import timedelta
 from enum import IntEnum
 
 import requests
-from PIL import Image, ImageOps, ImageSequence
+from PIL import Image, ImageFilter, ImageOps, ImageSequence
 
 from ._colors import get_rgb
 from ._font import retrieve_glyph, retrieve_glyph_width, FONT_GICKO, FONT_PICO_8, FIVE_PIX, ELEVEN_PIX, CLOCK, PIX24
@@ -15,15 +15,21 @@ _LOGGER = logging.getLogger(__name__)
 MAX_FRAMES = 59
 
 
-def fit_frames(image, size=64, max_frames=MAX_FRAMES):
+def fit_frames(image, size=64, max_frames=MAX_FRAMES, bright=False):
     """Turn a still or animated image into raw RGB frames of size x size and a frame time in ms."""
+    # Averaging thin bright lines into a dark background dims them, so bright thickens them first.
+    # ponytail: kernel is two thirds of the shrink factor, tuned on one 480px GIF; expose it if other art needs more.
+    thicken = max(3, int(max(image.size) / size * 2 / 3) | 1) if bright and max(image.size) > size else 0
     # Upscaled pixel art stays sharp with NEAREST; downscaled photos need BOX to avoid noise.
     resample = Image.NEAREST if max(image.size) <= size else Image.BOX
     frames = []
     durations = []
     for frame in ImageSequence.Iterator(image):
         durations.append(frame.info.get('duration') or 100)
-        rgba = ImageOps.pad(frame.convert('RGBA'), (size, size), resample)
+        rgba = frame.convert('RGBA')
+        if thicken:
+            rgba = rgba.filter(ImageFilter.MaxFilter(thicken))
+        rgba = ImageOps.pad(rgba, (size, size), resample)
         canvas = Image.new('RGB', (size, size))
         canvas.paste(rgba, mask=rgba.getchannel('A'))
         frames.append(canvas.tobytes())

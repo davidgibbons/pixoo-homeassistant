@@ -272,6 +272,7 @@ An animation of 60 frames or more has frames dropped evenly and plays at the sam
 | image_path         | Yes(pick one) |             | File path like `/config/pixoo/cat.gif` or {{ template }} |
 | image_url          | Yes(pick one) |             | URL or {{ template }}                                 |
 | speed              |      No       | 1           | Animation speed multiplier: `0.5` plays at half speed, `2` at double. Number or {{ template }} |
+| bright             |      No       | false       | Thicken bright pixels before shrinking. Use it for thin-line art on a dark background, which otherwise comes out dim. Boolean or {{ template }} |
 
 Example:
 ```yaml
