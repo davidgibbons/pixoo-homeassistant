@@ -26,6 +26,16 @@ class TestFitFrames(unittest.TestCase):
         self.assertEqual((0, 0, 0), fitted.getpixel((32, 0)))
         self.assertEqual((255, 255, 255), fitted.getpixel((32, 32)))
 
+    def test_bright_keeps_a_thin_line_brighter(self):
+        image = Image.new('RGB', (480, 480))
+        image.paste((255, 0, 0), (0, 240, 480, 242))
+
+        plain = Image.frombytes('RGB', (64, 64), fit_frames(image)[0][0])
+        bright = Image.frombytes('RGB', (64, 64), fit_frames(image, bright=True)[0][0])
+
+        self.assertGreater(bright.getpixel((32, 32))[0], plain.getpixel((32, 32))[0])
+        self.assertEqual((0, 0, 0), bright.getpixel((32, 10)))
+
     def test_transparency_becomes_black(self):
         frames, _ = fit_frames(Image.new('RGBA', (64, 64), (255, 0, 0, 0)))
 

@@ -204,10 +204,11 @@ class Pixoo64(Entity):
                     response.raise_for_status()
                     img = Image.open(BytesIO(response.content))
                 speed = float(Template(str(page.get('speed', 1)), self.hass).async_render())
+                bright = str(Template(str(page.get('bright', False)), self.hass).async_render()).lower() in ['true', 'yes', '1', 'on']
             except (OSError, requests.RequestException, TemplateError, ValueError) as e:
                 _LOGGER.error("Cannot load picture page: %s", e)
                 return
-            frames, frame_time = fit_frames(img, pixoo.size)
+            frames, frame_time = fit_frames(img, pixoo.size, bright=bright)
             pixoo.push_frames(frames, round(frame_time / speed) if speed > 0 else frame_time)
         elif page_type in ["custom", "components"]:
             variables = page.get('variables', {})
