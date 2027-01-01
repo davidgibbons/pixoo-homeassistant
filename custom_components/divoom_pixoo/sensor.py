@@ -21,6 +21,7 @@ from .pixoo64._colors import get_rgb, CSS4_COLORS, render_color
 from .const import DOMAIN, VERSION
 from .pages._pages import special_pages
 from .pixoo64 import FontManager
+from .pixoo64._pixoo import fit_frames
 from .pixoo64._font import FONT_PICO_8, FONT_GICKO, FIVE_PIX, ELEVEN_PIX, CLOCK, PIX24
 
 
@@ -193,6 +194,15 @@ class Pixoo64(Entity):
                 _LOGGER.error(f"Error rendering gif url template: {e}")
                 gif_url = page['gif_url']
             pixoo.play_gif(gif_url)
+        elif page_type == "picture":
+            if "image_path" in page:
+                img = Image.open(Template(str(page['image_path']), self.hass).async_render())
+            else:
+                image_url = Template(str(page['image_url']), self.hass).async_render()
+                response = requests.get(image_url, timeout=pixoo.timeout)
+                response.raise_for_status()
+                img = Image.open(BytesIO(response.content))
+            pixoo.push_frames(*fit_frames(img, pixoo.size))
         elif page_type in ["custom", "components"]:
             variables = page.get('variables', {})
             rendered_variables = {}
