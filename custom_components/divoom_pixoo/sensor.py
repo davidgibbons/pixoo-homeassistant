@@ -195,14 +195,20 @@ class Pixoo64(Entity):
                 gif_url = page['gif_url']
             pixoo.play_gif(gif_url)
         elif page_type == "picture":
-            if "image_path" in page:
-                img = Image.open(Template(str(page['image_path']), self.hass).async_render())
-            else:
-                image_url = Template(str(page['image_url']), self.hass).async_render()
-                response = requests.get(image_url, timeout=pixoo.timeout)
-                response.raise_for_status()
-                img = Image.open(BytesIO(response.content))
-            pixoo.push_frames(*fit_frames(img, pixoo.size))
+            try:
+                if "image_path" in page:
+                    img = Image.open(Template(str(page['image_path']), self.hass).async_render())
+                else:
+                    image_url = Template(str(page['image_url']), self.hass).async_render()
+                    response = requests.get(image_url, timeout=pixoo.timeout)
+                    response.raise_for_status()
+                    img = Image.open(BytesIO(response.content))
+                speed = float(Template(str(page.get('speed', 1)), self.hass).async_render())
+            except (OSError, requests.RequestException, TemplateError, ValueError) as e:
+                _LOGGER.error("Cannot load picture page: %s", e)
+                return
+            frames, frame_time = fit_frames(img, pixoo.size)
+            pixoo.push_frames(frames, round(frame_time / speed) if speed > 0 else frame_time)
         elif page_type in ["custom", "components"]:
             variables = page.get('variables', {})
             rendered_variables = {}
