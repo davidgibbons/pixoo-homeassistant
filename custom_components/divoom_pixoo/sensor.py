@@ -29,6 +29,28 @@ _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, async_add_entities):
+    # The current platform is only set here; it is unset when an entity is re-added after a rename.
+    platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(
+        'play_buzzer',
+        {
+            vol.Optional('buzz_cycle_time_millis'): cv.positive_int,
+            vol.Optional('idle_cycle_time_millis'): cv.positive_int,
+            vol.Optional('total_time'): cv.positive_int
+        },
+        "async_play_buzzer"
+    )
+    platform.async_register_entity_service(
+        "show_message",
+        {
+            vol.Required('page_data'): dict,
+            vol.Optional('duration'): cv.positive_int,
+        },
+        "async_show_message"
+    )
+    platform.async_register_entity_service('restart', {}, "restart_device")
+    platform.async_register_entity_service('update_page', {}, "update_page")
+
     async_add_entities([ Pixoo64(config_entry=config_entry, pixoo=hass.data[DOMAIN][config_entry.entry_id]["pixoo"]) ], True)
 
 
@@ -48,43 +70,6 @@ class Pixoo64(Entity):
         self._update_task: None | Task = None
 
     async def async_added_to_hass(self):
-        platform = entity_platform.async_get_current_platform()
-        # Register the buzz service
-        platform.async_register_entity_service(
-            'play_buzzer',
-            {
-                vol.Optional('buzz_cycle_time_millis'): cv.positive_int,
-                vol.Optional('idle_cycle_time_millis'): cv.positive_int,
-                vol.Optional('total_time'): cv.positive_int
-            },
-            "async_play_buzzer"
-        )
-
-        # Register the page service
-        platform.async_register_entity_service(
-            "show_message",
-            {
-                vol.Required('page_data'): dict,
-                vol.Optional('duration'): cv.positive_int,
-            },
-            "async_show_message"
-        )
-
-        # Register the restart service
-        platform.async_register_entity_service(
-            'restart',
-            {},
-            "restart_device"
-        )
-
-        # # Register the update page service
-        platform.async_register_entity_service(
-            'update_page',
-            {},
-            "update_page"
-        )
-
-        # Continue with the setup
         if DOMAIN in self.hass.data:
             self.hass.data[DOMAIN].setdefault(self._config_entry.entry_id, {})['sensor'] =  self
         await self._async_next_page()
