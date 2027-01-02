@@ -40,7 +40,7 @@ class PixooPanel extends HTMLElement {
       </style>
       <h1>Pixoo pictures</h1>
       <form>
-        <label class="grow">Link to a picture, GIF or Giphy page
+        <label class="grow">Link to a picture, GIF, or a Giphy or Tenor page
           <input id="url" type="url" required placeholder="https://giphy.com/gifs/...">
         </label>
         <label>Fit

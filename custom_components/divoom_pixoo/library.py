@@ -2,7 +2,8 @@
 import os
 import re
 from io import BytesIO
-from urllib.parse import urlparse
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlparse
 
 import requests
 from PIL import Image, UnidentifiedImageError
@@ -67,14 +68,37 @@ def media_url(url):
     return url
 
 
-def download(url, timeout=10):
+class _PageImage(HTMLParser):
+    """Find the picture a web page advertises for link previews."""
+    image = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'meta' and not self.image and (attrs.get('property') or attrs.get('name')) in ('og:image', 'twitter:image'):
+            self.image = attrs.get('content')
+
+
+def _fetch(url, timeout):
     data = b''
-    with requests.get(media_url(url), timeout=timeout, stream=True) as response:
+    # Some picture sites refuse the default python-requests agent.
+    with requests.get(media_url(url), timeout=timeout, stream=True, headers={'User-Agent': 'Mozilla/5.0'}) as response:
         response.raise_for_status()
         for chunk in response.iter_content(65536):
             data += chunk
             if len(data) > MAX_BYTES:
                 raise ValueError(f"Picture is larger than {MAX_BYTES // 1024 // 1024} MB")
+        return data, response.headers.get('Content-Type', '')
+
+
+def download(url, timeout=10):
+    """Fetch a picture; a link to a web page (Tenor, Imgur, ...) yields the page's preview picture."""
+    data, kind = _fetch(url, timeout)
+    if kind.startswith('text/html'):
+        page = _PageImage()
+        page.feed(data.decode('utf-8', 'replace'))
+        if not page.image:
+            raise ValueError("No picture found on that page")
+        data, _ = _fetch(urljoin(url, page.image), timeout)
     return data
 
 

@@ -92,7 +92,7 @@ add_picture:
   fields:
     url:
       name: Link
-      description: "Link to a picture or GIF. A Giphy page link also works."
+      description: "Link to a picture or GIF. A page link (Giphy, Tenor, ...) also works."
       required: true
       example: "https://giphy.com/gifs/Y757pHMPQ5pFd0p8Jw"
       selector:

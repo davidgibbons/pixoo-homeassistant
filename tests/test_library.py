@@ -70,6 +70,19 @@ class TestLibrary(unittest.TestCase):
         self.assertEqual(expected, media_url('https://giphy.com/gifs/some-title-Y757pHMPQ5pFd0p8Jw'))
         self.assertEqual('https://example.com/a.gif', media_url('https://example.com/a.gif'))
 
+    @requests_mock.Mocker()
+    def test_page_link_yields_its_preview_picture(self, m):
+        page = '<html><head><meta content="/m/cat.gif" property="og:image"></head></html>'
+        m.get('https://tenor.example/view/cat-123', text=page, headers={'Content-Type': 'text/html; charset=utf-8'})
+        m.get('https://tenor.example/m/cat.gif', content=b'GIF-bytes', headers={'Content-Type': 'image/gif'})
+        self.assertEqual(b'GIF-bytes', download('https://tenor.example/view/cat-123'))
+        m.get('https://tenor.example/empty', text='<html></html>', headers={'Content-Type': 'text/html'})
+        with self.assertRaises(ValueError):
+            download('https://tenor.example/empty')
+        m.get('https://tenor.example/evil', text='<meta property="og:image" content="file:///etc/passwd">', headers={'Content-Type': 'text/html'})
+        with self.assertRaises(ValueError):
+            download('https://tenor.example/evil')
+
     def test_only_web_links_are_fetched(self):
         for url in ['file:///etc/passwd', 'ftp://example.com/a.gif', '/config/secrets.yaml']:
             with self.assertRaises(ValueError):

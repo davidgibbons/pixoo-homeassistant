@@ -313,7 +313,7 @@ Downloads a picture or GIF, fits it to the display and stores it in a set. Only 
 
 | **Field** | **required** | **Default**   | **Values**                                                    |
 |-----------|:------------:|---------------|---------------------------------------------------------------|
-| url       |     Yes      |               | `http` or `https` link, up to 20 MB. A Giphy page link also works |
+| url       |     Yes      |               | `http` or `https` link, up to 20 MB. A page link (Giphy, Tenor, ...) also works: the page's preview picture is used |
 | set       |      No      | default       | Set name                                                      |
 | name      |      No      | from the link | Lowercase letters, digits, `_` and `-`                        |
 | bright    |      No      | false         | Same as the `picture` page option                             |
