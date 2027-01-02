@@ -5,7 +5,7 @@ from io import BytesIO
 from urllib.parse import urlparse
 
 import requests
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from .pixoo64._pixoo import fit_frames
 
@@ -49,13 +49,26 @@ def download(url, timeout=10):
     return data
 
 
+def fitted_png(data, size=64, bright=False, speed=1):
+    """Fit a picture to the display and return it as PNG bytes, animated if the source was."""
+    try:
+        image = Image.open(BytesIO(data))
+    except UnidentifiedImageError:
+        raise ValueError("The link is not a picture") from None
+    frames, frame_time = fit_frames(image, size, bright=bright)
+    images = [Image.frombytes('RGB', (size, size), frame) for frame in frames]
+    png = BytesIO()
+    images[0].save(png, format='PNG', save_all=True, append_images=images[1:], duration=round(frame_time / speed), loop=0)
+    return png.getvalue()
+
+
 def save_picture(data, folder, name, size=64, bright=False, speed=1):
-    """Fit a picture to the display and store it in a set as a PNG, animated if the source was."""
+    """Store the fitted picture in a set."""
     if not NAME.fullmatch(name):
         raise ValueError(f"Picture name '{name}' may only use a-z, 0-9, _ and -")
-    frames, frame_time = fit_frames(Image.open(BytesIO(data)), size, bright=bright)
-    images = [Image.frombytes('RGB', (size, size), frame) for frame in frames]
+    png = fitted_png(data, size, bright, speed)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, name + '.png')
-    images[0].save(path, save_all=True, append_images=images[1:], duration=round(frame_time / speed), loop=0)
+    with open(path, 'wb') as file:
+        file.write(png)
     return path

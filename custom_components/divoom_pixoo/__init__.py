@@ -1,5 +1,10 @@
 # __init__.py
 import os
+
+import requests
+from aiohttp import web
+from homeassistant.components import panel_custom
+from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 import logging
@@ -7,6 +12,7 @@ import logging
 from homeassistant.exceptions import ConfigEntryNotReady
 
 from .const import CURRENT_ENTRY_VERSION, DOMAIN, VERSION
+from .library import download, fitted_png
 from .pixoo64 import Pixoo, FontManager
 
 _LOGGER = logging.getLogger(__name__)
@@ -22,10 +28,54 @@ def setup_font_manager(hass: HomeAssistant) -> FontManager:
     return font_manager
 
 
+class PreviewView(HomeAssistantView):
+    """Serve a linked picture as add_picture would store it."""
+    url = "/api/divoom_pixoo/preview"
+    name = "api:divoom_pixoo:preview"
+
+    def __init__(self, hass: HomeAssistant):
+        self.hass = hass
+
+    async def get(self, request):
+        if not request["hass_user"].is_admin:
+            return web.Response(status=403, text="Admin only")
+        query = request.query
+        try:
+            speed = float(query.get('speed', 1))
+            if not 0.1 <= speed <= 10:
+                raise ValueError("Speed must be between 0.1 and 10")
+            png = await self.hass.async_add_executor_job(
+                lambda: fitted_png(download(query['url']), bright=query.get('bright') == 'true', speed=speed))
+        except (KeyError, OSError, ValueError, requests.RequestException) as e:
+            return web.Response(status=400, text=f"Cannot preview: {e}")
+        return web.Response(body=png, content_type='image/png')
+
+
+async def async_setup_panel(hass: HomeAssistant):
+    """Add the picture preview page to the sidebar, once."""
+    if hass.data.setdefault(DOMAIN + '_panel', False):
+        return
+    hass.data[DOMAIN + '_panel'] = True
+    panel_dir = os.path.join(os.path.dirname(__file__), "panel")
+    hass.http.register_view(PreviewView(hass))
+    await hass.http.async_register_static_paths([StaticPathConfig("/divoom_pixoo_static", panel_dir, False)])
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path="pixoo",
+        webcomponent_name="pixoo-panel",
+        sidebar_title="Pixoo",
+        sidebar_icon="mdi:image-plus",
+        # The file's timestamp in the URL makes browsers fetch an updated panel.
+        module_url=f"/divoom_pixoo_static/pixoo-panel.js?v={int(os.path.getmtime(os.path.join(panel_dir, 'pixoo-panel.js')))}",
+        require_admin=True,
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     """Set up Divoom Pixoo from a config entry."""
     if DOMAIN not in hass.data:
         hass.data[DOMAIN] = {}
+    await async_setup_panel(hass)
 
     await async_detect_and_fix_old_entry(hass, entry)  # Tries to detect and fix old entries.
     _LOGGER.debug("Setting up entry %s.", entry.entry_id)

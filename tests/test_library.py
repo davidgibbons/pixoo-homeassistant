@@ -40,7 +40,7 @@ class TestLibrary(unittest.TestCase):
                 save_picture(gif_bytes(1), '/nonexistent', name)
 
     def test_non_image_is_rejected(self):
-        with tempfile.TemporaryDirectory() as root, self.assertRaises(OSError):
+        with tempfile.TemporaryDirectory() as root, self.assertRaises(ValueError):
             save_picture(b'<html>not a picture</html>', root, 'page')
         self.assertEqual([], pictures('/nonexistent'))
 

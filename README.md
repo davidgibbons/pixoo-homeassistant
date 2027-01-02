@@ -288,7 +288,9 @@ Example:
 
 A set is a folder under `/config/pixoo/`, such as `/config/pixoo/default/`. Each time the page comes up it shows the next picture in the set, in file-name order, so the page's `duration` is how long each picture stays.
 
-Add pictures with the `divoom_pixoo.add_picture` action, or copy image files into the folder.
+Add pictures from the **Pixoo** page in the sidebar (admins only), with the `divoom_pixoo.add_picture` action, or by copying image files into the folder.
+
+The sidebar page takes a link and shows how the picture will look on the display, plain and with `bright`. From there you can add it to a set or show it on the display for 60 seconds.
 
 | **Config Options** | **required** | **Default** | **Values**                                                        |
 |--------------------|:------------:|-------------|-------------------------------------------------------------------|

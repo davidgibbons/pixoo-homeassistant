@@ -204,9 +204,7 @@ class Pixoo64(Entity):
                     img = Image.open(Template(str(page['image_path']), self.hass).async_render())
                 else:
                     image_url = Template(str(page['image_url']), self.hass).async_render()
-                    response = requests.get(image_url, timeout=pixoo.timeout)
-                    response.raise_for_status()
-                    img = Image.open(BytesIO(response.content))
+                    img = Image.open(BytesIO(download(image_url, pixoo.timeout)))
                 speed = float(Template(str(page.get('speed', 1)), self.hass).async_render())
                 bright = str(Template(str(page.get('bright', False)), self.hass).async_render()).lower() in ['true', 'yes', '1', 'on']
             except (OSError, requests.RequestException, TemplateError, ValueError) as e:
