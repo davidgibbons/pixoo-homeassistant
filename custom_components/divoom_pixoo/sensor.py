@@ -23,7 +23,7 @@ from urllib3.exceptions import NewConnectionError
 from . import Pixoo
 from .pixoo64._colors import get_rgb, CSS4_COLORS, render_color
 from .const import DOMAIN, VERSION
-from .library import download, pictures, save_picture, set_folder
+from .library import download, move_picture, pictures, remove_picture, save_picture, set_folder
 from .pages._pages import special_pages
 from .pixoo64 import FontManager
 from .pixoo64._pixoo import fit_frames
@@ -62,8 +62,16 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, asyn
             vol.Optional('name'): cv.string,
             vol.Optional('bright'): cv.boolean,
             vol.Optional('speed'): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=10)),
+            vol.Optional('fit'): vol.In(['bars', 'fill', 'trim']),
         },
         "async_add_picture"
+    )
+    platform.async_register_entity_service(
+        'remove_picture', {vol.Optional('set'): cv.string, vol.Required('name'): cv.string}, "async_remove_picture")
+    platform.async_register_entity_service(
+        'move_picture',
+        {vol.Optional('set'): cv.string, vol.Required('name'): cv.string, vol.Required('to_set'): cv.string},
+        "async_move_picture"
     )
     platform.async_register_entity_service('restart', {}, "restart_device")
     platform.async_register_entity_service('update_page', {}, "update_page")
@@ -91,6 +99,13 @@ class Pixoo64(Entity):
     async def async_added_to_hass(self):
         if DOMAIN in self.hass.data:
             self.hass.data[DOMAIN].setdefault(self._config_entry.entry_id, {})['sensor'] =  self
+        # In the background: sending a long animation would hold up Home Assistant's startup.
+        self._config_entry.async_create_background_task(self.hass, self._async_next_page(), "pixoo-first-page")
+
+    async def async_restart_rotation(self):
+        """Show the first picture of the current set now."""
+        self._set_index = -1
+        self.cancel_update_task()
         await self._async_next_page()
 
     async def async_will_remove_from_hass(self):
@@ -207,14 +222,17 @@ class Pixoo64(Entity):
                     img = Image.open(BytesIO(download(image_url, pixoo.timeout)))
                 speed = float(Template(str(page.get('speed', 1)), self.hass).async_render())
                 bright = str(Template(str(page.get('bright', False)), self.hass).async_render()).lower() in ['true', 'yes', '1', 'on']
+                fit = str(Template(str(page.get('fit', 'bars')), self.hass).async_render())
+                frames, frame_time = fit_frames(img, pixoo.size, bright=bright, fit=fit)
             except (OSError, requests.RequestException, TemplateError, ValueError) as e:
                 _LOGGER.error("Cannot load picture page: %s", e)
                 return
-            frames, frame_time = fit_frames(img, pixoo.size, bright=bright)
             pixoo.push_frames(frames, round(frame_time / speed) if speed > 0 else frame_time)
         elif page_type == "picture_set":
             try:
-                folder = set_folder(self.hass.config.path("pixoo"), str(Template(str(page.get('set', 'default')), self.hass).async_render()))
+                # Without a set on the page, the Picture set entity chooses.
+                chosen = self.hass.data[DOMAIN][self._config_entry.entry_id].get('picture_set', 'default')
+                folder = set_folder(self.hass.config.path("pixoo"), str(Template(str(page.get('set', chosen)), self.hass).async_render()))
             except (TemplateError, ValueError) as e:
                 _LOGGER.error("Cannot load picture set: %s", e)
                 return
@@ -227,7 +245,16 @@ class Pixoo64(Entity):
                 key = (files[self._set_index], os.path.getmtime(files[self._set_index]))
                 # Sending the picture already on the display would restart its animation.
                 if key != shown:
-                    pixoo.push_frames(*fit_frames(Image.open(key[0]), pixoo.size))
+                    frames, frame_time = fit_frames(Image.open(key[0]), pixoo.size)
+                    try:
+                        pixoo.push_frames(frames, frame_time)
+                    except requests.RequestException:
+                        pixoo.push_frames(frames, frame_time)
+            except requests.RequestException as e:
+                # Step back so the next turn sends this picture again.
+                self._set_index -= 1
+                _LOGGER.warning("Could not send %s to %s: %s", files[self._set_index + 1], pixoo.address, e)
+                return
             except OSError as e:
                 _LOGGER.error("Cannot load picture %s: %s", files[self._set_index], e)
                 return
@@ -365,16 +392,28 @@ class Pixoo64(Entity):
             await self.async_schedule_next_page(duration.total_seconds())
 
     # Service to add a picture to a set.
-    async def async_add_picture(self, url: str, set: str = 'default', name: str = None, bright: bool = False, speed: float = 1):
+    async def async_add_picture(self, url: str, set: str = 'default', name: str = None, bright: bool = False, speed: float = 1, fit: str = 'bars'):
         def add():
             stem = name or slugify(os.path.splitext(urlparse(url).path.rstrip('/').rsplit('/', 1)[-1])[0])
-            return save_picture(download(url), set_folder(self.hass.config.path("pixoo"), set), stem, self._pixoo.size, bright, speed)
+            return save_picture(download(url), set_folder(self.hass.config.path("pixoo"), set), stem, self._pixoo.size, bright, speed, fit)
 
         try:
             path = await self.hass.async_add_executor_job(add)
         except (OSError, ValueError, requests.RequestException) as e:
             raise HomeAssistantError(f"Cannot add picture: {e}") from e
         _LOGGER.info("Added picture %s", path)
+
+    async def async_remove_picture(self, name: str, set: str = 'default'):
+        await self._async_change_library(remove_picture, set, name)
+
+    async def async_move_picture(self, name: str, to_set: str, set: str = 'default'):
+        await self._async_change_library(move_picture, set, name, to_set)
+
+    async def _async_change_library(self, change, *args):
+        try:
+            await self.hass.async_add_executor_job(change, self.hass.config.path("pixoo"), *args)
+        except (OSError, ValueError) as e:
+            raise HomeAssistantError(f"Cannot change the picture library: {e}") from e
 
     # Service to play the buzzer
     async def async_play_buzzer(self, buzz_cycle_time_millis: int = 500, idle_cycle_time_millis: int = 500, total_time: int = 3000):

@@ -5,7 +5,7 @@ import unittest
 import requests_mock
 from PIL import Image
 
-from custom_components.divoom_pixoo.library import download, media_url, pictures, save_picture, set_folder
+from custom_components.divoom_pixoo.library import download, find_picture, library, media_url, move_picture, pictures, remove_picture, save_picture, set_folder
 from custom_components.divoom_pixoo.pixoo64._pixoo import fit_frames
 from tests.test_picture import animation
 
@@ -43,6 +43,26 @@ class TestLibrary(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, self.assertRaises(ValueError):
             save_picture(b'<html>not a picture</html>', root, 'page')
         self.assertEqual([], pictures('/nonexistent'))
+
+    def test_pictures_can_be_listed_moved_and_removed(self):
+        with tempfile.TemporaryDirectory() as root:
+            save_picture(gif_bytes(1), set_folder(root, 'default'), 'cat')
+            self.assertEqual({'default': ['cat.png']}, library(root))
+
+            move_picture(root, 'default', 'cat', 'winter')
+            self.assertEqual({'default': [], 'winter': ['cat.png']}, library(root))
+
+            remove_picture(root, 'winter', 'cat.png')
+            self.assertEqual([], library(root)['winter'])
+
+    def test_only_listed_pictures_can_be_reached(self):
+        with tempfile.TemporaryDirectory() as root:
+            save_picture(gif_bytes(1), set_folder(root, 'default'), 'cat')
+            for name in ['../default/cat', 'dog', '']:
+                with self.assertRaises(ValueError):
+                    find_picture(root, 'default', name)
+            with self.assertRaises(ValueError):
+                move_picture(root, 'default', 'cat', '../elsewhere')
 
     def test_giphy_page_link_becomes_its_gif(self):
         expected = 'https://media.giphy.com/media/Y757pHMPQ5pFd0p8Jw/giphy.gif'

@@ -15,21 +15,44 @@ _LOGGER = logging.getLogger(__name__)
 MAX_FRAMES = 59
 
 
-def fit_frames(image, size=64, max_frames=MAX_FRAMES, bright=False):
-    """Turn a still or animated image into raw RGB frames of size x size and a frame time in ms."""
+def content_box(image):
+    """The box around everything that is not near-black or transparent, across all frames."""
+    box = None
+    for frame in ImageSequence.Iterator(image):
+        rgba = frame.convert('RGBA')
+        flat = Image.new('RGB', rgba.size)
+        flat.paste(rgba, mask=rgba.getchannel('A'))
+        found = flat.point(lambda value: 255 if value > 24 else 0).getbbox()
+        if found:
+            box = found if box is None else (min(box[0], found[0]), min(box[1], found[1]), max(box[2], found[2]), max(box[3], found[3]))
+    return box
+
+
+def fit_frames(image, size=64, max_frames=MAX_FRAMES, bright=False, fit='bars'):
+    """Turn a still or animated image into raw RGB frames of size x size and a frame time in ms.
+
+    fit is 'bars' (whole picture, black bars), 'fill' (crop to fill) or 'trim' (cut the empty border, then bars).
+    """
+    if fit not in ('bars', 'fill', 'trim'):
+        raise ValueError(f"Fit '{fit}' is not one of bars, fill, trim")
+    box = content_box(image) if fit == 'trim' else None
+    source = (box[2] - box[0], box[3] - box[1]) if box else image.size
+    shrink = (min(source) if fit == 'fill' else max(source)) / size
+    # Upscaled pixel art stays sharp with NEAREST; downscaled photos need BOX to avoid noise.
+    resample = Image.NEAREST if shrink <= 1 else Image.BOX
     # Averaging thin bright lines into a dark background dims them, so bright thickens them first.
     # ponytail: kernel is two thirds of the shrink factor, tuned on one 480px GIF; expose it if other art needs more.
-    thicken = max(3, int(max(image.size) / size * 2 / 3) | 1) if bright and max(image.size) > size else 0
-    # Upscaled pixel art stays sharp with NEAREST; downscaled photos need BOX to avoid noise.
-    resample = Image.NEAREST if max(image.size) <= size else Image.BOX
+    thicken = max(3, int(shrink * 2 / 3) | 1) if bright and shrink > 1 else 0
     frames = []
     durations = []
     for frame in ImageSequence.Iterator(image):
         durations.append(frame.info.get('duration') or 100)
         rgba = frame.convert('RGBA')
+        if box:
+            rgba = rgba.crop(box)
         if thicken:
             rgba = rgba.filter(ImageFilter.MaxFilter(thicken))
-        rgba = ImageOps.pad(rgba, (size, size), resample)
+        rgba = (ImageOps.fit if fit == 'fill' else ImageOps.pad)(rgba, (size, size), resample)
         canvas = Image.new('RGB', (size, size))
         canvas.paste(rgba, mask=rgba.getchannel('A'))
         frames.append(canvas.tobytes())

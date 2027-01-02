@@ -36,6 +36,20 @@ class TestFitFrames(unittest.TestCase):
         self.assertGreater(bright.getpixel((32, 32))[0], plain.getpixel((32, 32))[0])
         self.assertEqual((0, 0, 0), bright.getpixel((32, 10)))
 
+    def test_fill_crops_and_trim_cuts_the_empty_border(self):
+        image = Image.new('RGB', (400, 200))
+        image.paste((255, 255, 255), (150, 50, 250, 150))
+        corner = lambda fit: Image.frombytes('RGB', (64, 64), fit_frames(image, fit=fit)[0][0]).getpixel((2, 2))
+
+        self.assertEqual((0, 0, 0), corner('bars'))
+        self.assertEqual((0, 0, 0), corner('fill'))
+        self.assertEqual((255, 255, 255), corner('trim'))
+        wide = Image.new('RGB', (400, 200), (255, 255, 255))
+        self.assertEqual((0, 0, 0), Image.frombytes('RGB', (64, 64), fit_frames(wide)[0][0]).getpixel((32, 2)))
+        self.assertEqual((255, 255, 255), Image.frombytes('RGB', (64, 64), fit_frames(wide, fit='fill')[0][0]).getpixel((32, 2)))
+        with self.assertRaises(ValueError):
+            fit_frames(image, fit='stretch')
+
     def test_transparency_becomes_black(self):
         frames, _ = fit_frames(Image.new('RGBA', (64, 64), (255, 0, 0, 0)))
 

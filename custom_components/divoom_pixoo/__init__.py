@@ -12,7 +12,7 @@ import logging
 from homeassistant.exceptions import ConfigEntryNotReady
 
 from .const import CURRENT_ENTRY_VERSION, DOMAIN, VERSION
-from .library import download, fitted_png
+from .library import download, find_picture, fitted_png, library
 from .pixoo64 import Pixoo, FontManager
 
 _LOGGER = logging.getLogger(__name__)
@@ -28,27 +28,53 @@ def setup_font_manager(hass: HomeAssistant) -> FontManager:
     return font_manager
 
 
-class PreviewView(HomeAssistantView):
-    """Serve a linked picture as add_picture would store it."""
-    url = "/api/divoom_pixoo/preview"
-    name = "api:divoom_pixoo:preview"
+class AdminView(HomeAssistantView):
+    """A view for the sidebar page; only admins may fetch links or read the library."""
 
     def __init__(self, hass: HomeAssistant):
         self.hass = hass
 
-    async def get(self, request):
+    async def get(self, request, **kwargs):
         if not request["hass_user"].is_admin:
             return web.Response(status=403, text="Admin only")
-        query = request.query
         try:
-            speed = float(query.get('speed', 1))
-            if not 0.1 <= speed <= 10:
-                raise ValueError("Speed must be between 0.1 and 10")
-            png = await self.hass.async_add_executor_job(
-                lambda: fitted_png(download(query['url']), bright=query.get('bright') == 'true', speed=speed))
+            return await self.answer(request, **kwargs)
         except (KeyError, OSError, ValueError, requests.RequestException) as e:
-            return web.Response(status=400, text=f"Cannot preview: {e}")
+            return web.Response(status=400, text=f"Cannot show that: {e}")
+
+
+class PreviewView(AdminView):
+    """Serve a linked picture as add_picture would store it."""
+    url = "/api/divoom_pixoo/preview"
+    name = "api:divoom_pixoo:preview"
+
+    async def answer(self, request):
+        query = request.query
+        speed = float(query.get('speed', 1))
+        if not 0.1 <= speed <= 10:
+            raise ValueError("Speed must be between 0.1 and 10")
+        png = await self.hass.async_add_executor_job(
+            lambda: fitted_png(download(query['url']), bright=query.get('bright') == 'true', speed=speed, fit=query.get('fit', 'bars')))
         return web.Response(body=png, content_type='image/png')
+
+
+class LibraryView(AdminView):
+    """List the sets and their pictures."""
+    url = "/api/divoom_pixoo/library"
+    name = "api:divoom_pixoo:library"
+
+    async def answer(self, request):
+        root = self.hass.config.path("pixoo")
+        return self.json({"root": root, "sets": await self.hass.async_add_executor_job(library, root)})
+
+
+class PictureView(AdminView):
+    """Serve one stored picture."""
+    url = "/api/divoom_pixoo/picture/{set_name}/{name}"
+    name = "api:divoom_pixoo:picture"
+
+    async def answer(self, request, set_name, name):
+        return web.FileResponse(await self.hass.async_add_executor_job(find_picture, self.hass.config.path("pixoo"), set_name, name))
 
 
 async def async_setup_panel(hass: HomeAssistant):
@@ -57,7 +83,8 @@ async def async_setup_panel(hass: HomeAssistant):
         return
     hass.data[DOMAIN + '_panel'] = True
     panel_dir = os.path.join(os.path.dirname(__file__), "panel")
-    hass.http.register_view(PreviewView(hass))
+    for view in (PreviewView, LibraryView, PictureView):
+        hass.http.register_view(view(hass))
     await hass.http.async_register_static_paths([StaticPathConfig("/divoom_pixoo_static", panel_dir, False)])
     await panel_custom.async_register_panel(
         hass,
@@ -98,7 +125,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     hass.data[DOMAIN][entry.entry_id]['entry_data'] = entry.options
     hass.data[DOMAIN][entry.entry_id]['available'] = True
 
-    await hass.config_entries.async_forward_entry_setups(entry, ["light", "sensor"])
+    await hass.config_entries.async_forward_entry_setups(entry, ["light", "select", "sensor"])
     hass.data[DOMAIN][entry.entry_id]['update_listener'] = entry.add_update_listener(async_update_entry)
 
     return True
@@ -116,7 +143,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
     hass.data[DOMAIN][entry.entry_id]['update_listener']()  # Unlisten the update listener
     del hass.data[DOMAIN][entry.entry_id]
 
-    return await hass.config_entries.async_unload_platforms(entry, ["light", "sensor"])
+    return await hass.config_entries.async_unload_platforms(entry, ["light", "select", "sensor"])
 
 
 async def async_update_entry(hass: HomeAssistant, entry: ConfigEntry):

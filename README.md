@@ -273,6 +273,7 @@ An animation of 60 frames or more has frames dropped evenly and plays at the sam
 | image_url          | Yes(pick one) |             | URL or {{ template }}                                 |
 | speed              |      No       | 1           | Animation speed multiplier: `0.5` plays at half speed, `2` at double. Number or {{ template }} |
 | bright             |      No       | false       | Thicken bright pixels before shrinking. Use it for thin-line art on a dark background, which otherwise comes out dim. Boolean or {{ template }} |
+| fit                |      No       | bars        | `bars` keeps the whole picture with black bars, `fill` crops it to fill the display, `trim` cuts away an empty border first. Or {{ template }} |
 
 Example:
 ```yaml
@@ -290,16 +291,19 @@ A set is a folder under `/config/pixoo/`, such as `/config/pixoo/default/`. Each
 
 Add pictures from the **Pixoo** page in the sidebar (admins only), with the `divoom_pixoo.add_picture` action, or by copying image files into the folder.
 
-The sidebar page takes a link and shows how the picture will look on the display, plain and with `bright`. From there you can add it to a set or show it on the display for 60 seconds.
+The sidebar page takes a link and shows how the picture will look on the display, plain and with `bright`. From there you can add it to a set or show it on the display for 60 seconds. Its library section lists each set's pictures, to show, move or remove.
 
-| **Config Options** | **required** | **Default** | **Values**                                                        |
-|--------------------|:------------:|-------------|-------------------------------------------------------------------|
-| set                |      No      | default     | Set name or {{ template }}. Lowercase letters, digits, `_` and `-` |
+The device's **Picture set** select entity chooses which set plays. Its options are the set folders, and changing it shows the new set's first picture at once.
 
-Example, with the set chosen by a dropdown helper:
+If a picture cannot be sent because the display is unreachable, it is sent again on the page's next turn.
+
+| **Config Options** | **required** | **Default**            | **Values**                                                        |
+|--------------------|:------------:|------------------------|-------------------------------------------------------------------|
+| set                |      No      | the Picture set entity | Set name or {{ template }}. Lowercase letters, digits, `_` and `-` |
+
+Example:
 ```yaml
 - page_type: picture_set
-  set: "{{ states('input_select.pixoo_set') }}"
   duration: 300
 ```
 
@@ -314,6 +318,7 @@ Downloads a picture or GIF, fits it to the display and stores it in a set. Only 
 | name      |      No      | from the link | Lowercase letters, digits, `_` and `-`                        |
 | bright    |      No      | false         | Same as the `picture` page option                             |
 | speed     |      No      | 1             | Animation speed multiplier, `0.1` to `10`                     |
+| fit       |      No      | bars          | Same as the `picture` page option                             |
 
 ```yaml
 action: divoom_pixoo.add_picture
@@ -323,6 +328,19 @@ data:
   url: https://giphy.com/gifs/Y757pHMPQ5pFd0p8Jw
   name: butterfly
   bright: true
+```
+
+### Actions: remove_picture and move_picture
+
+`remove_picture` deletes a stored picture and cannot be undone. `move_picture` moves one to another set, creating the set if needed. Both take `set` (default `default`) and `name`, the picture's name with or without its file extension; `move_picture` also takes `to_set`.
+
+```yaml
+action: divoom_pixoo.move_picture
+target:
+  entity_id: sensor.divoom_pixoo_64_current_page
+data:
+  name: butterfly
+  to_set: winter
 ```
 
 --------------

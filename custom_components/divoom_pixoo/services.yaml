@@ -128,3 +128,60 @@ add_picture:
           max: 10
           step: 0.1
           mode: box
+    fit:
+      name: Fit
+      description: "bars keeps the whole picture with black bars, fill crops it to fill the display, trim cuts away an empty border first."
+      default: bars
+      required: false
+      selector:
+        select:
+          options:
+            - bars
+            - fill
+            - trim
+remove_picture:
+  name: Remove a picture from a set
+  description: Delete a stored picture. This cannot be undone.
+  target:
+    entity:
+      domain: sensor
+      integration: divoom_pixoo
+  fields:
+    set:
+      name: Set
+      default: default
+      required: false
+      selector:
+        text:
+    name:
+      name: Name
+      description: "The picture's name, with or without its file extension."
+      required: true
+      selector:
+        text:
+move_picture:
+  name: Move a picture to another set
+  description: Move a stored picture. The target set is created if it does not exist.
+  target:
+    entity:
+      domain: sensor
+      integration: divoom_pixoo
+  fields:
+    set:
+      name: Set
+      default: default
+      required: false
+      selector:
+        text:
+    name:
+      name: Name
+      description: "The picture's name, with or without its file extension."
+      required: true
+      selector:
+        text:
+    to_set:
+      name: To set
+      description: "Lowercase letters, digits, _ and - only."
+      required: true
+      selector:
+        text:
